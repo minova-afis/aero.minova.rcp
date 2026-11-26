@@ -81,8 +81,13 @@ public class DateFormattingWidget extends CustomPWWidget {
 		example.setText(getDateStringFromPattern(text.getText()));
 
 		text.addListener(SWT.Modify, event -> {
-			PreferenceWindow.getInstance().setValue(getCustomPropertyKey(), text.getText());
-			example.setText(getDateStringFromPattern(text.getText()));
+			String res = getDateStringFromPattern(text.getText());
+			if (res.startsWith("@")) {
+				example.setText(translationService.translate(res, null));
+			} else {
+				example.setText(res);
+				PreferenceWindow.getInstance().setValue(getCustomPropertyKey(), text.getText());
+			}
 		});
 
 		Label icon = new Label(cmp, SWT.NONE);
@@ -103,13 +108,13 @@ public class DateFormattingWidget extends CustomPWWidget {
 						return formatted;
 					}
 				} else {
-					return translationService.translate("@Util.InvalidMessage", null);
+					return "@Util.InvalidMessage";
 				}
 			} catch (Exception e) {
-				return translationService.translate("@Util.InvalidMessage", null);
+				return "@Util.InvalidMessage";
 			}
 		}
-		return translationService.translate("@Preferences.DateUtilPattern.PatternToLongMessage", null);
+		return "@Preferences.DateUtilPattern.PatternToLongMessage";
 	}
 
 	/**

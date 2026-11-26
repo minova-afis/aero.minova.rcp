@@ -22,6 +22,7 @@ import aero.minova.rcp.util.TimeUtil;
 
 public class TimeFormattingWidget extends CustomPWWidget {
 
+	private static final String INVALID_FORMAT = "@Util.InvalidMessage";
 	TranslationService translationService;
 	Locale locale;
 
@@ -80,8 +81,11 @@ public class TimeFormattingWidget extends CustomPWWidget {
 		example.setText(getTimeStringFromPattern(text.getText()));
 
 		text.addListener(SWT.Modify, event -> {
-			PreferenceWindow.getInstance().setValue(getCustomPropertyKey(), text.getText());
-			example.setText(getTimeStringFromPattern(text.getText()));
+			String res = getTimeStringFromPattern(text.getText());
+			if (!INVALID_FORMAT.equals(res)) {
+				PreferenceWindow.getInstance().setValue(getCustomPropertyKey(), text.getText());
+			}
+			example.setText(translationService.translate(res, null));
 		});
 
 		Label icon = new Label(cmp, SWT.NONE);
@@ -95,21 +99,17 @@ public class TimeFormattingWidget extends CustomPWWidget {
 		if (validatePattern(pattern) || pattern.isBlank()) {
 			try {
 				LocalDateTime time = LocalDateTime.of(2000, 01, 01, 23, 45);
-				String formatted = TimeUtil.getTimeString(time.toInstant(ZoneOffset.UTC), locale, pattern);
-				return formatted;
+				return TimeUtil.getTimeString(time.toInstant(ZoneOffset.UTC), locale, pattern);
 			} catch (Exception e) {
-				return "Invalid format!";
+				return INVALID_FORMAT;
 			}
 		}
-		return "Invalid format!";
+		return INVALID_FORMAT;
 	}
 
 	private boolean validatePattern(String input) {
 		Pattern pattern = Pattern.compile("([hH]{0,2})([\\:/\\s]{0,1})([m]{0,2})([\\s]?)([a]?)");
-		if (pattern.matcher(input).matches()) {
-			return true;
-		}
-		return false;
+		return pattern.matcher(input).matches();
 	}
 
 	/**

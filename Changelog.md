@@ -14,6 +14,9 @@ Der entsprechende Abschnitt des Changelogs wird auch jeweils in die [Releasenote
 
 ## Unreleased
 
+### Bugfixes
+- Ungültige Datums- und Zeitformate nicht anwenden
+
 ## [12.18.0] - 11.10.2026
 
 ### Neu
