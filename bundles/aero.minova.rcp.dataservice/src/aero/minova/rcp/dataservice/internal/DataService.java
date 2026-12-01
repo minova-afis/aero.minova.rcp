@@ -15,7 +15,9 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpRequest.BodyPublishers;
 import java.net.http.HttpResponse;
+import java.net.http.HttpResponse.BodyHandler;
 import java.net.http.HttpResponse.BodyHandlers;
+import java.net.http.HttpTimeoutException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -177,6 +179,43 @@ public class DataService implements IDataService {
 		preferences = InstanceScope.INSTANCE.getNode(ApplicationPreferences.PREFERENCES_NODE);
 	}
 
+	/**
+	 * Sendet den Request. Wenn {@code retryOnConnectionError} gesetzt ist, wird der Request bei einem Verbindungsfehler genau einmal wiederholt. Hintergrund:
+	 * Der HttpClient hält Verbindungen im Pool. Schliesst der Server (oder ein Proxy) eine ungenutzte Verbindung, bemerkt der Client das erst beim nächsten
+	 * Request ("Connection reset"). Der zweite Versuch läuft über eine neue Verbindung. Nur für Requests nutzen, die ohne Nebeneffekt wiederholbar sind.
+	 */
+	private <T> CompletableFuture<HttpResponse<T>> sendWithRetry(HttpRequest request, BodyHandler<T> handler, boolean retryOnConnectionError) {
+		CompletableFuture<HttpResponse<T>> first = httpClient.sendAsync(request, handler);
+		if (!retryOnConnectionError) {
+			return first;
+		}
+		return first.handle((response, ex) -> {
+			if (ex == null) {
+				return CompletableFuture.completedFuture(response);
+			}
+			if (isConnectionError(ex)) {
+				logger.info("CAS Request failed with connection error, retrying once: " + request.uri() + " (" + ex + ")");
+				return httpClient.sendAsync(request, handler);
+			}
+			return CompletableFuture.<HttpResponse<T>> failedFuture(ex);
+		}).thenCompose(f -> f);
+	}
+
+	/** Verbindungsfehler (z.B. Connection reset, GOAWAY), aber keine Timeouts. */
+	private static boolean isConnectionError(Throwable ex) {
+		Throwable t = ex;
+		while (t != null) {
+			if (t instanceof HttpTimeoutException) {
+				return false;
+			}
+			if (t instanceof IOException) {
+				return true;
+			}
+			t = t.getCause();
+		}
+		return false;
+	}
+
 	private void initSiteParameters() {
 		Table requestTable = TableBuilder.newTable("tSiteParameter") //
 				.withColumn(Constants.TABLE_KEYTEXT, DataType.STRING)//
@@ -224,7 +263,7 @@ public class DataService implements IDataService {
 
 		log("CAS Request Table:\n" + request.toString() + "\n" + body.replaceAll("\\s", ""), searchTable, false);
 
-		CompletableFuture<HttpResponse<String>> sendRequest = httpClient.sendAsync(request, new GzipStringBodyHandler());
+		CompletableFuture<HttpResponse<String>> sendRequest = sendWithRetry(request, new GzipStringBodyHandler(), true);
 
 		sendRequest.exceptionally(ex -> {
 			handleCASError(ex, "Table", showErrorMessage);
@@ -253,7 +292,7 @@ public class DataService implements IDataService {
 
 		log("CAS Call Transaction List:\n" + request.toString() + "\n" + body.replaceAll("\\s", ""), procedureList);
 
-		CompletableFuture<HttpResponse<String>> sendRequest = httpClient.sendAsync(request, new GzipStringBodyHandler());
+		CompletableFuture<HttpResponse<String>> sendRequest = sendWithRetry(request, new GzipStringBodyHandler(), false);
 
 		sendRequest.exceptionally(ex -> {
 			handleCASError(ex, "Call Transaction List", true);
@@ -292,6 +331,14 @@ public class DataService implements IDataService {
 	}
 
 	public CompletableFuture<SqlProcedureResult> callProcedureAsync(Table table, boolean showErrorMessage) {
+		return callProcedureAsync(table, showErrorMessage, false);
+	}
+
+	/**
+	 * @param retryOnConnectionError
+	 *            Nur für Procedures ohne Nebeneffekt (z.B. Lookups) auf {@code true} setzen, siehe {@link #sendWithRetry}
+	 */
+	private CompletableFuture<SqlProcedureResult> callProcedureAsync(Table table, boolean showErrorMessage, boolean retryOnConnectionError) {
 		String body = gson.toJson(table);
 		HttpRequest request = HttpRequest.newBuilder().uri(server.resolve(DATA_PROCEDURE)) //
 				.header(CONTENT_TYPE, APPLICATION_JSON) //
@@ -301,7 +348,7 @@ public class DataService implements IDataService {
 
 		log("CAS Call Procedure:\n" + request.toString() + "\n" + body.replaceAll("\\s", ""), table, true);
 
-		CompletableFuture<HttpResponse<String>> sendRequest = httpClient.sendAsync(request, new GzipStringBodyHandler());
+		CompletableFuture<HttpResponse<String>> sendRequest = sendWithRetry(request, new GzipStringBodyHandler(), retryOnConnectionError);
 
 		sendRequest.exceptionally(ex -> {
 			handleCASError(ex, "Call Procedure", showErrorMessage);
@@ -442,7 +489,7 @@ public class DataService implements IDataService {
 
 		log("CAS Request XML Detail:\nPath: " + finalPath + "\n" + request.toString() + "\n" + body.replaceAll("\\s", ""), table, true);
 
-		CompletableFuture<HttpResponse<String>> sendRequest = httpClient.sendAsync(request, new GzipStringBodyHandler());
+		CompletableFuture<HttpResponse<String>> sendRequest = sendWithRetry(request, new GzipStringBodyHandler(), false);
 
 		sendRequest.exceptionally(ex -> {
 			handleCASError(ex, "XML Detail", true);
@@ -566,7 +613,7 @@ public class DataService implements IDataService {
 	}
 
 	private CompletableFuture<Path> downloadWithRequest(String fileName, String method, HttpRequest request, Path localFile) {
-		CompletableFuture<HttpResponse<byte[]>> sendRequest = httpClient.sendAsync(request, BodyHandlers.ofByteArray());
+		CompletableFuture<HttpResponse<byte[]>> sendRequest = sendWithRetry(request, BodyHandlers.ofByteArray(), true);
 
 		sendRequest.exceptionally(ex -> {
 			handleCASError(ex, method, true);
@@ -651,7 +698,7 @@ public class DataService implements IDataService {
 
 		log("CAS Request Server Hash for File:\n" + request + "\n" + filename);
 
-		CompletableFuture<HttpResponse<String>> sendRequest = httpClient.sendAsync(request, new GzipStringBodyHandler());
+		CompletableFuture<HttpResponse<String>> sendRequest = sendWithRetry(request, new GzipStringBodyHandler(), true);
 
 		sendRequest.exceptionally(ex -> {
 			handleCASError(ex, "Server Hash for File", false);
@@ -677,7 +724,7 @@ public class DataService implements IDataService {
 
 		log("CAS Request Server Label:\n" + request);
 
-		CompletableFuture<HttpResponse<String>> sendRequest = httpClient.sendAsync(request, new GzipStringBodyHandler());
+		CompletableFuture<HttpResponse<String>> sendRequest = sendWithRetry(request, new GzipStringBodyHandler(), true);
 
 		sendRequest.exceptionally(ex -> {
 			handleCASError(ex, "Server Label", false);
@@ -835,7 +882,7 @@ public class DataService implements IDataService {
 
 		Table t = getTableForProcedureLookup(procedureName, field, keyLong, keyText, resolve);
 
-		CompletableFuture<SqlProcedureResult> tableFuture = callProcedureAsync(t, false);
+		CompletableFuture<SqlProcedureResult> tableFuture = callProcedureAsync(t, false, true);
 
 		tableFuture.exceptionally(e -> {
 			handleLookupError(procedureName, list, map, e);
@@ -951,7 +998,7 @@ public class DataService implements IDataService {
 
 			log("CAS Request Send Logs:\n" + request);
 
-			CompletableFuture<HttpResponse<String>> sendRequest = httpClient.sendAsync(request, new GzipStringBodyHandler());
+			CompletableFuture<HttpResponse<String>> sendRequest = sendWithRetry(request, new GzipStringBodyHandler(), false);
 
 			sendRequest.exceptionally(ex -> {
 				handleCASError(ex, "Send Logs", true);
