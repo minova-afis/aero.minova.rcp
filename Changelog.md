@@ -16,6 +16,9 @@ Der entsprechende Abschnitt des Changelogs wird auch jeweils in die [Releasenote
 
 ### Bugfixes
 - Ungültige Datums- und Zeitformate nicht anwenden
+- Fehler "Connection reset" bei der ersten Abfrage ans CAS, wenn die Anwendung längere Zeit geöffnet war, behoben
+  - Hintergrund: Der Server oder ein Proxy schließt ungenutzte Verbindungen. Die Anwendung bemerkte das erst beim nächsten Request, der dann fehlschlug.
+  - Lesende Abfragen (Tabellen, Lookups, Dateien, Hash, Label) werden bei einem Verbindungsfehler jetzt einmal automatisch wiederholt. Schreibende Aufrufe werden nicht wiederholt.
 
 ## [12.18.0] - 11.10.2026
 
