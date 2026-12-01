@@ -14,6 +14,8 @@ Der entsprechende Abschnitt des Changelogs wird auch jeweils in die [Releasenote
 
 ## Unreleased
 
+## [12.18.1] - 01.12.2026
+
 ### Bugfixes
 - Ungültige Datums- und Zeitformate nicht anwenden
 - Fehler "Connection reset" bei der ersten Abfrage ans CAS, wenn die Anwendung längere Zeit geöffnet war, behoben
