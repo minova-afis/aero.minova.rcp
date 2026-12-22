@@ -14,6 +14,9 @@ Der entsprechende Abschnitt des Changelogs wird auch jeweils in die [Releasenote
 
 ## Unreleased
 
+### Bugfixes
+- In Wizards (z.B. "Arbeitszeit füllen") können Lookup-Einträge wieder mit der Maus ausgewählt und mit Enter bestätigt werden
+
 ## [12.18.1] - 01.12.2026
 
 ### Bugfixes

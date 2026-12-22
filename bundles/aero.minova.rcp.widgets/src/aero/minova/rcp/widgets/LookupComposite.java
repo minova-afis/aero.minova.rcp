@@ -80,7 +80,7 @@ public class LookupComposite extends Composite {
 		setLayout(new FillLayout());
 
 		text = new Text(this, style);
-		popup = new Shell(getDisplay(), SWT.ON_TOP);
+		popup = createPopupShell();
 		popup.setLayout(new FillLayout());
 		table = new Table(popup, SWT.FULL_SELECTION | SWT.V_SCROLL);
 		table.setLinesVisible(true);
@@ -94,6 +94,14 @@ public class LookupComposite extends Composite {
 		for (final int event : events) {
 			getShell().addListener(event, e -> popup.setVisible(false));
 		}
+	}
+
+	/**
+	 * In modalen Fenstern (z.B. Wizards) muss das Popup ein Kind des Fensters sein, sonst sind dort keine Mauseingaben möglich
+	 */
+	private Shell createPopupShell() {
+		boolean isModal = (getShell().getStyle() & (SWT.APPLICATION_MODAL | SWT.SYSTEM_MODAL | SWT.PRIMARY_MODAL)) != 0;
+		return isModal ? new Shell(getShell(), SWT.ON_TOP) : new Shell(getDisplay(), SWT.ON_TOP);
 	}
 
 	private void addTextListener() {
@@ -188,10 +196,9 @@ public class LookupComposite extends Composite {
 			event.doit = false;
 			break;
 		case SWT.CR, SWT.KEYPAD_CR:
-			if (popup.isVisible() && table.getSelectionIndex() != -1) {
-				text.setText(table.getSelection()[0].getText());
-				popup.setVisible(false);
-			}
+			// Wert direkt am Feld setzen, da in Wizards der TraverseEnterHandler nicht greift
+			fillSelectedValue();
+			popup.setVisible(false);
 			break;
 		case SWT.ESC:
 			popup.setVisible(false);
